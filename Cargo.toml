@@ -1,0 +1,21 @@
+[package]
+name = "wakit"
+version = "0.1.0"
+edition = "2021"
+description = "Add WhatsApp to any project: paste your keys, get a simple HTTP API. Official Cloud API, one small program."
+license = "MIT"
+repository = "https://github.com/kunal-shetty/wakit"
+
+[dependencies]
+axum = "0.8"
+getrandom = "0.3"
+hmac = "0.12"
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+serde_json = "1"
+sha2 = "0.10"
+subtle = "2"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "signal", "sync", "time"] }
+
+[profile.release]
+strip = true
+lto = "thin"
