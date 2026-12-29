@@ -1,0 +1,6 @@
+/target
+.env
+wakit-data.json
+wakit-data.tmp
+# Linker settings for one PC
+/.cargo
