@@ -1,0 +1,5 @@
+target
+.git
+.cargo
+.env
+wakit-data.json
