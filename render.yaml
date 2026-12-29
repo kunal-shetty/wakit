@@ -1,0 +1,23 @@
+services:
+  - type: web
+    name: wakit
+    runtime: docker
+    plan: free
+    healthCheckPath: /health
+    envVars:
+      # Render asks for these
+      - key: WHATSAPP_TOKEN
+        sync: false
+      - key: WHATSAPP_APP_SECRET
+        sync: false
+      - key: FORWARD_URL
+        sync: false
+      - key: GROQ_API_KEY
+        sync: false
+      - key: BOT_CONTEXT
+        sync: false
+      # Render makes these up
+      - key: INTERNAL_API_KEY
+        generateValue: true
+      - key: ADMIN_PASSWORD
+        generateValue: true
