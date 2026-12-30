@@ -18,14 +18,15 @@ If the user only wants a "chat with us" button, a `https://wa.me/<number>` link 
 
 ## 2. Get wakit running
 
-- **To try it:** download it from https://github.com/kunal-shetty/wakit/releases, or `cargo install --git https://github.com/kunal-shetty/wakit`. Without keys it runs in practice mode and prints messages instead of sending them, so the integration can be built and tested first.
-- **To keep it online:** the Deploy to Render button in the README, or the Dockerfile on any host.
+- **On the user's computer:** the desktop app, from https://github.com/kunal-shetty/wakit/releases/latest. Its four setup steps have a button for every page they need. It opens its own ngrok address, so do not install or start ngrok. It answers only while the computer is on.
+- **Online all day:** the Deploy to Render button in the README, or the Dockerfile on any host.
+- **To test the integration without any keys:** `cargo install --git https://github.com/kunal-shetty/wakit wakit`, then `wakit-server`. It prints messages instead of sending them.
 
-The user types the keys into the setup page or the host's settings. Never ask for them in chat, and do not print `.env` or `wakit-data.json`. If a key does get pasted into chat, tell the user to replace it.
+The user types the keys into wakit or the host's settings. Never ask for them in chat, and do not print `.env` or `wakit-data.json`. If a key does get pasted into chat, tell the user to replace it.
 
 ## 3. Connect the app
 
-Add `WAKIT_URL` and `WAKIT_API_KEY` to the app's environment and its example file. The key is `INTERNAL_API_KEY` in wakit. Call wakit only from the server side.
+Add `WAKIT_URL` and `WAKIT_API_KEY` to the app's environment and its example file. Both are on the desktop app's **Use in your code** page; on a server the key is `INTERNAL_API_KEY`. Call wakit only from the server side.
 
 **Send:** `POST {WAKIT_URL}/api/send`, header `x-api-key`, body `{"to": "919876543210", "message": "..."}`.
 
@@ -35,7 +36,7 @@ Add `WAKIT_URL` and `WAKIT_API_KEY` to the app's environment and its example fil
 
 Anything the business sends first (login codes, alerts, reminders) must use an approved template. Free text only arrives within 24 hours of the person's last message. Tell the user which templates to create.
 
-**Receive:** add a route such as `POST /whatsapp`, and set `FORWARD_URL` in wakit to its full address.
+**Receive:** add a route such as `POST /whatsapp`, and give wakit its full address: **Replies > Send messages to**, or `FORWARD_URL` on a server. With the desktop app, a localhost address works.
 
 - It gets `{"type": "message", "id", "from", "name", "kind", "text", "timestamp", "raw"}`. `text` is null for pictures and voice notes.
 - It also gets `{"type": "status", "id", "to", "status", "timestamp", "error"}`.
@@ -46,12 +47,10 @@ Anything the business sends first (login codes, alerts, reminders) must use an a
 
 ## 4. Check it
 
-1. Start wakit without keys, with `FORWARD_URL` pointing at the local app.
-2. Run `wakit simulate "hello"` in the same folder. The app's route should be called, and wakit should print the reply it would send.
-3. Call `/api/send` from the app's code and look for `[DRY_RUN] would send` in wakit's output.
-4. Then the user adds the keys, presses Connect, and messages the number from a phone.
-
-With real keys saved, wakit sends for real. Set `DRY_RUN=true` while testing.
+1. Start `wakit-server` without keys, with `FORWARD_URL` set to the local app's route.
+2. Run `wakit-server simulate "hello"` in the same folder. The app's route should be called, and wakit should print the reply it would send.
+3. Call `/api/send` from the app's code and look for `[DRY_RUN] would send`.
+4. Then switch to the real one: put the desktop app's address and API key (on its **Use in your code** page) into the app's environment, set **Replies > Send messages to**, and have the user message the number from a phone.
 
 ## When something is wrong
 
@@ -59,7 +58,8 @@ With real keys saved, wakit sends for real. Set `DRY_RUN=true` while testing.
 |---|---|
 | "did not accept the access token" | The token from API Setup expires after a day. Use a system user token with `whatsapp_business_messaging` and `whatsapp_business_management` |
 | "does not say which WhatsApp account" | Add the WhatsApp Business Account ID (on API Setup) under Advanced |
-| "could not connect to .../webhook" | The public address is wrong, or the server is not reachable. An ngrok address can change when ngrok restarts |
+| "could not connect to .../webhook" | The server is not reachable at that address |
+| Meta is linked but nothing arrives | The `messages` field is not subscribed on the WhatsApp > Configuration page |
 | Error 131030, recipient not in allowed list | A test number only reaches phones on its recipient list. Add the phone on API Setup |
 | Sending works but nothing arrives | Outside the 24-hour window, or the template is not approved. Look for `status failed` in wakit's output |
 | 401 with "x-api-key" | `WAKIT_API_KEY` differs from wakit's `INTERNAL_API_KEY` |
