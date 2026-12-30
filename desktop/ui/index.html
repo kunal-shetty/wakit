@@ -1,0 +1,215 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>wakit</title>
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<aside>
+  <div class="brand"><img src="icon.png" alt="" width="36" height="36">wakit</div>
+
+  <ol class="steps" id="steps">
+    <li data-step="address"><b>Your address</b><span>So WhatsApp can reach you</span></li>
+    <li data-step="number"><b>Your number</b><span>One key from Meta</span></li>
+    <li data-step="link"><b>Link Meta</b><span>Copy two things across</span></li>
+    <li data-step="hello"><b>Say hi</b><span>Watch it answer</span></li>
+  </ol>
+
+  <nav id="tabs" hidden>
+    <button data-tab="messages">Messages</button>
+    <button data-tab="replies">Replies</button>
+    <button data-tab="code">Use in your code</button>
+    <button data-tab="help">Help</button>
+    <button data-tab="settings">Settings</button>
+  </nav>
+
+  <p class="light" id="light" role="status"></p>
+</aside>
+
+<main>
+  <div class="alert" id="alert" role="alert" hidden><p></p><button class="plain"></button></div>
+
+  <!-- ---------- Setup ---------- -->
+  <section data-page="address">
+    <h1>Get your own address</h1>
+    <p class="lead">WhatsApp needs somewhere to deliver messages. ngrok gives everyone one address for free, and wakit runs it for you.</p>
+
+    <div class="shortcut" id="ngrok-found" hidden>
+      <div><b>ngrok is already set up on this computer</b><span>Use the same account. Nothing to copy.</span></div>
+      <button id="ngrok-use">Use it</button>
+    </div>
+
+    <ol class="guide">
+      <li><div>Make a free ngrok account, or sign in.</div><button class="plain" data-open="https://dashboard.ngrok.com/signup">Open ngrok</button></li>
+      <li><div>Copy the long code under <b>Your Authtoken</b>.</div><button class="plain" data-open="https://dashboard.ngrok.com/get-started/your-authtoken">Show me the code</button></li>
+      <li><div>Paste it here.</div></li>
+    </ol>
+    <form id="ngrok-form">
+      <label for="ngrok-token">ngrok Authtoken</label>
+      <div class="row"><input id="ngrok-token" type="password" autocomplete="off" spellcheck="false" required><button>Continue</button></div>
+      <p class="result" role="status"></p>
+    </form>
+  </section>
+
+  <section data-page="number">
+    <h1>Bring your WhatsApp number</h1>
+    <p class="lead">Meta owns WhatsApp and gives you a key for your number. It also gives you a free test number, so you do not need to buy one.</p>
+    <ol class="guide">
+      <li><div>Open Meta and choose your app. No app yet? Press <b>Create app</b> and pick the <b>WhatsApp</b> option.</div><button class="plain" data-open="https://developers.facebook.com/apps/">Open Meta</button></li>
+      <li><div>In the menu on the left, open <b>WhatsApp</b>, then <b>API Setup</b>.</div></li>
+      <li><div>Press <b>Generate access token</b>, copy it, and paste it here.</div></li>
+    </ol>
+    <form id="token-form">
+      <label for="token">Access token</label>
+      <div class="row"><input id="token" type="password" autocomplete="off" spellcheck="false" required><button>Continue</button></div>
+      <p class="result" role="status"></p>
+    </form>
+    <div id="phones" class="choices" hidden></div>
+    <form id="account-form" hidden>
+      <label for="account">WhatsApp Business Account ID</label>
+      <small>Meta did not tell us which account this key belongs to. The ID is on the same API Setup page.</small>
+      <div class="row"><input id="account" inputmode="numeric" autocomplete="off" required><button>Continue</button></div>
+      <p class="result" role="status"></p>
+    </form>
+  </section>
+
+  <section data-page="link">
+    <h1>Link Meta to wakit</h1>
+    <p class="lead">Copy these two into Meta. wakit moves on by itself once Meta says yes.</p>
+    <div class="copies">
+      <div class="copy"><span>Callback URL</span><code id="callback"></code><button data-copy="callback">Copy</button></div>
+      <div class="copy"><span>Verify token</span><code id="verify"></code><button data-copy="verify">Copy</button></div>
+    </div>
+    <ol class="guide">
+      <li><div>Open your app's <b>WhatsApp</b> &gt; <b>Configuration</b> page.</div><button class="plain" id="open-config">Open the page</button></li>
+      <li><div>Under <b>Webhook</b>, paste both and press <b>Verify and save</b>.</div></li>
+      <li><div>In the list below it, find <b>messages</b> and switch on <b>Subscribe</b>.</div></li>
+    </ol>
+    <p class="waiting" id="link-wait"><i></i>Waiting for Meta…</p>
+    <details>
+      <summary>Or let wakit do all of this for me</summary>
+      <p>Give wakit your app secret and it fills in Meta for you. The secret also lets it turn away fake messages.</p>
+      <form id="secret-form">
+        <label for="secret">App secret</label>
+        <small><button type="button" class="link" id="open-secret">Open the page</button>, press <b>Show</b> next to App secret, and copy it.</small>
+        <div class="row"><input id="secret" type="password" autocomplete="off" spellcheck="false" required><button>Link it for me</button></div>
+        <p class="result" role="status"></p>
+      </form>
+    </details>
+    <p class="fine">If this Meta app already sends its messages to another program, they will come here instead.</p>
+  </section>
+
+  <section data-page="hello">
+    <h1>Say hi to your number</h1>
+    <p class="lead">Send <b>hi</b> to <b id="hello-phone"></b> from your phone. It shows up here, with the answer.</p>
+    <div class="phone" id="hello-chat"></div>
+    <details>
+      <summary>Nothing is showing up</summary>
+      <ul>
+        <li><b>Meta's test number</b> only talks to phones on its list. On the API Setup page, open the <b>To</b> list and add your phone.</li>
+        <li>Check that <b>messages</b> is subscribed on the Configuration page. This is the step people miss.</li>
+        <li>Check that you wrote to the number shown above.</li>
+      </ul>
+      <button class="plain" id="open-setup">Open API Setup</button>
+      <button class="plain" id="reopen-config">Open Configuration</button>
+    </details>
+    <button id="finish">Finish</button>
+  </section>
+
+  <!-- ---------- After setup ---------- -->
+  <section data-page="messages">
+    <h1>Messages</h1>
+    <p class="lead" id="home-line"></p>
+    <div class="shortcut" id="next" hidden>
+      <div><small id="next-count"></small><b id="next-title"></b><span id="next-why"></span></div>
+      <button class="plain" id="next-skip">Skip</button>
+      <button id="next-go"></button>
+    </div>
+    <div class="chat" id="chat"></div>
+  </section>
+
+  <section data-page="replies">
+    <h1>Who answers?</h1>
+    <p class="lead">Your own app goes first, if you have one. The AI answers the rest.</p>
+    <form id="replies-form">
+      <h2>AI</h2>
+      <label for="groq">Groq key</label>
+      <small>Free from <button type="button" class="link" data-open="https://console.groq.com/keys">Groq</button>. Without it, people get a short standard reply.</small>
+      <input id="groq" type="password" autocomplete="off" spellcheck="false">
+      <label for="bot-name">Its name</label>
+      <input id="bot-name" placeholder="Assistant" maxlength="60">
+      <label for="bot-context">What it should know</label>
+      <small>Your hours, prices and common questions. It repeats this to people, so leave out anything private.</small>
+      <textarea id="bot-context" rows="6" placeholder="You answer for Asha's Bakery in Pune. Open 9 to 8, closed Mondays. Cakes need one day's notice and start at ₹450."></textarea>
+      <h2>Your app</h2>
+      <label for="forward">Send messages to</label>
+      <small>For developers. Your app gets each message as JSON and can return <code>{"reply": "..."}</code>. An address on this computer works too.</small>
+      <input id="forward" type="url" placeholder="http://localhost:8000/whatsapp" spellcheck="false">
+      <button>Save</button>
+      <p class="result" role="status"></p>
+    </form>
+  </section>
+
+  <section data-page="code">
+    <h1>Send from your code</h1>
+    <p class="lead">One request sends a message, from any language and any computer, while wakit is running.</p>
+    <div class="copies">
+      <div class="copy"><span>Address</span><code id="send-url"></code><button data-copy="send-url">Copy</button></div>
+      <div class="copy"><span>API key</span><code id="api-key">••••••••••••</code><button id="copy-key">Copy</button></div>
+    </div>
+    <div class="langs" id="langs" role="tablist"></div>
+    <pre><code id="snippet"></code></pre>
+    <button id="copy-snippet">Copy the code</button>
+    <p class="fine">Keep the key on your server, never in a web page or phone app. WhatsApp only delivers free text within 24 hours of the person's last message. To write first, use a template that Meta has approved.</p>
+    <button class="link" data-open="https://github.com/kunal-shetty/wakit#use-it-from-your-app">Everything else it can do</button>
+  </section>
+
+  <section data-page="help">
+    <h1>Help</h1>
+    <details open>
+      <summary>It worked yesterday and stopped today</summary>
+      <p>The key from API Setup only lasts about a day. Swap it once for one that does not run out:</p>
+      <ol class="guide">
+        <li><div>Open <b>System users</b> in Meta's business settings and add one, with the <b>Admin</b> role.</div><button class="plain" data-open="https://business.facebook.com/settings/system-users">Open System users</button></li>
+        <li><div>Give it your app and your WhatsApp account with <b>Assign assets</b>. Allow full control of both.</div></li>
+        <li><div>Press <b>Generate token</b>, choose your app, and set it to <b>never</b> expire.</div></li>
+        <li><div>Tick <b>whatsapp_business_messaging</b> and <b>whatsapp_business_management</b>, and copy the key.</div><button class="plain" data-goto="number">Paste the new key</button></li>
+      </ol>
+    </details>
+    <details>
+      <summary>Messages do not arrive</summary>
+      <p>wakit answers only while this computer is on, awake and online. If the light at the bottom left is green, check in Meta that <b>messages</b> is subscribed on the Configuration page. A test number also needs your phone on its list.</p>
+      <button class="plain" data-goto="link">Show the callback URL again</button>
+    </details>
+    <details>
+      <summary>A message I sent never got there</summary>
+      <p>WhatsApp only delivers free text within 24 hours of the person's last message to you. To write to someone first, use a template that Meta has approved.</p>
+    </details>
+    <details>
+      <summary>I want it to run all day without my computer</summary>
+      <p>Put the server version of wakit online. It takes the same keys.</p>
+      <button class="plain" data-open="https://github.com/kunal-shetty/wakit#run-it-on-a-server">How to do that</button>
+    </details>
+    <details>
+      <summary>Where are my keys kept?</summary>
+      <p>In a file on this computer, not encrypted. They are only sent to the service each one belongs to: Meta, ngrok or Groq.</p>
+    </details>
+    <button class="plain" data-open="https://github.com/kunal-shetty/wakit/issues">Ask for help</button>
+  </section>
+
+  <section data-page="settings">
+    <h1>Settings</h1>
+    <label class="check"><input type="checkbox" id="autostart"><span><b>Start with this computer</b><small>So nobody goes unanswered after a restart.</small></span></label>
+    <div class="list">
+      <div><span><b>WhatsApp number</b><small id="set-phone"></small></span><button class="plain" data-goto="number">Change key</button></div>
+      <div><span><b>Meta link</b><small id="set-link"></small></span><button class="plain" data-goto="link">Show</button></div>
+      <div><span><b>ngrok address</b><small id="set-address"></small></span><button class="plain" data-goto="address">Change</button></div>
+    </div>
+    <p class="fine">Closing the window keeps wakit working. To stop it, use Quit on its icon near the clock. <span id="version"></span></p>
+  </section>
+</main>
+<script src="app.js"></script>
+</body>
+</html>
