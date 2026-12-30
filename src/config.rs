@@ -32,18 +32,28 @@ impl Settings {
         let mut env = std::fs::read_to_string(".env").map(|t| parse_env(&t)).unwrap_or_default();
         env.extend(std::env::vars().filter(|(_, v)| !v.trim().is_empty()));
         let dir = env.get("DATA_DIR").cloned().unwrap_or_else(|| ".".into());
-        let path = PathBuf::from(dir).join("wakit-data.json");
+        Self::open(env, PathBuf::from(dir)).unwrap_or_else(|problem| {
+            eprintln!("{problem}");
+            std::process::exit(1)
+        })
+    }
+
+    /// Settings kept only in `dir`, ignoring the environment. For the desktop app.
+    pub fn in_folder(dir: PathBuf) -> Result<Self, String> {
+        Self::open(HashMap::new(), dir)
+    }
+
+    fn open(env: HashMap<String, String>, dir: PathBuf) -> Result<Self, String> {
+        let path = dir.join("wakit-data.json");
         let saved = match std::fs::read_to_string(&path) {
-            Ok(t) => serde_json::from_str(&t).unwrap_or_else(|e| {
-                // Stop here: carrying on would overwrite the file and lose the saved keys.
-                eprintln!("{} is damaged ({e}). Fix or remove it, then start again.", path.display());
-                std::process::exit(1)
-            }),
+            // Stop here: carrying on would overwrite the file and lose the saved keys.
+            Ok(t) => serde_json::from_str(&t)
+                .map_err(|e| format!("{} is damaged ({e}). Fix or remove it, then start again.", path.display()))?,
             Err(_) => BTreeMap::new(),
         };
         let mut s = Self { env, saved, path: Some(path) };
         s.fill_generated();
-        s
+        Ok(s)
     }
 
     /// Settings held in memory only.
@@ -154,7 +164,7 @@ pub fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
-fn random_key() -> String {
+pub fn random_key() -> String {
     let mut b = [0u8; 16];
     getrandom::fill(&mut b).expect("the system can make random numbers");
     hex(&b)
