@@ -47,8 +47,37 @@ pub fn normalize_number(to: &str) -> String {
     to.chars().filter(char::is_ascii_digit).collect()
 }
 
+/// What a message says, for the list of recent messages.
+fn summary(body: &Value) -> String {
+    let text = body["text"]["body"].as_str().or(body["interactive"]["body"]["text"].as_str());
+    match (text, body["template"]["name"].as_str()) {
+        (Some(text), _) => text.to_string(),
+        (_, Some(name)) => format!("[template: {name}]"),
+        _ => format!("[{}]", body["type"].as_str().unwrap_or("message")),
+    }
+}
+
+/// Send a message body and note it in the list of recent messages.
+pub async fn send(app: &App, body: Value) -> Result<Value> {
+    let to = body["to"].as_str().map(String::from);
+    let text = summary(&body);
+    let result = post(app, body).await;
+    if let Some(to) = to {
+        match &result {
+            Ok(_) => app.note("out", &to, None, &text),
+            Err(e) => app.note("failed", &to, None, &e.message),
+        }
+    }
+    if let Err(e) = &result {
+        if e.details["code"] == 190 {
+            app.set_problem(Some("Meta no longer accepts your access token. Paste a new one.".into()));
+        }
+    }
+    result
+}
+
 /// Send any Cloud API message body, or print it in practice mode.
-pub async fn send(app: &App, mut body: Value) -> Result<Value> {
+async fn post(app: &App, mut body: Value) -> Result<Value> {
     let cfg = app.settings();
     if cfg.dry_run() {
         println!("[DRY_RUN] would send: {body}");
@@ -96,46 +125,78 @@ pub async fn mark_read(app: &App, message_id: &str) {
     }
 }
 
-/// Check the keys, find the phone number, and (given a public address) point Meta's webhook at this server.
-/// Returns a sentence for the setup page.
-pub async fn connect(app: &App, public_url: Option<&str>) -> Result<String> {
+/// What Meta says about the saved access token.
+#[derive(Clone, Debug)]
+pub struct Account {
+    pub app_id: String,
+    pub waba: String,
+    pub phone_name: String,
+    /// When the token stops working, in Unix seconds. None means never.
+    pub expires_at: Option<i64>,
+}
+
+/// Check the keys and find the phone number. Changes nothing at Meta.
+pub async fn check(app: &App) -> Result<Account> {
     let cfg = app.settings();
     let (token, secret) = (cfg.get("WHATSAPP_TOKEN"), cfg.get("WHATSAPP_APP_SECRET"));
-    if token.is_empty() || secret.is_empty() {
-        return Err(ApiError::new(400, "The WhatsApp access token and the app secret are both needed."));
+    if token.is_empty() {
+        return Err(ApiError::new(400, "The WhatsApp access token is needed."));
     }
     let get = |path: &str| app.http.get(cfg.graph(path)).bearer_auth(token);
 
     let meta_app = call(get("app")).await.map_err(|e| e.context("Meta did not accept the access token"))?;
-    let app_id = meta_app["id"].as_str().unwrap_or_default();
-    let app_token = format!("{app_id}|{secret}");
-    let info = call(app.http.get(cfg.graph("debug_token")).query(&[("input_token", token)]).bearer_auth(&app_token))
+    let app_id = meta_app["id"].as_str().unwrap_or_default().to_string();
+    // A token may ask about itself; asking as the app also proves that the secret is right
+    let (asker, blame) = match secret {
+        "" => (token.to_string(), "access token"),
+        _ => (format!("{app_id}|{secret}"), "app secret"),
+    };
+    let info = call(app.http.get(cfg.graph("debug_token")).query(&[("input_token", token)]).bearer_auth(&asker))
         .await
-        .map_err(|e| e.context("Meta did not accept the app secret"))?;
+        .map_err(|e| e.context(&format!("Meta did not accept the {blame}")))?;
 
     let (waba, phone_id, phone_name) = find_phone(&cfg, &info["data"], get).await?;
     if phone_id != cfg.get("WHATSAPP_PHONE_NUMBER_ID") {
         app.save(vec![("WHATSAPP_PHONE_NUMBER_ID".into(), phone_id)]);
     }
+    let expires_at = info["data"]["expires_at"].as_i64().filter(|t| *t > 0);
+    Ok(Account { app_id, waba, phone_name, expires_at })
+}
 
-    let Some(url) = public_url else {
-        return Ok(format!(
-            "Your keys work, and {phone_name} can send messages. To receive them, this server needs a public https address."
+/// Point Meta's webhook at `url`. Without the app secret only half of it can be done from here, and the
+/// person pastes the address into Meta. Returns whether it is finished, and a sentence about it.
+pub async fn connect(app: &App, account: &Account, url: Option<&str>) -> Result<(bool, String)> {
+    let cfg = app.settings();
+    let Account { app_id, waba, phone_name, .. } = account;
+    let Some(url) = url else {
+        return Ok((
+            false,
+            format!(
+                "Your keys work, and {phone_name} can send messages. To receive them, this server needs a public https address."
+            ),
         ));
     };
-    let subscription = [
-        ("object", "whatsapp_business_account"),
-        ("callback_url", &format!("{url}/webhook")),
-        ("verify_token", &cfg.verify_token()),
-        ("fields", "messages"),
-    ];
-    call(app.http.post(cfg.graph(&format!("{app_id}/subscriptions"))).bearer_auth(&app_token).form(&subscription))
-        .await
-        .map_err(|e| e.context(&format!("Meta could not connect to {url}/webhook")))?;
-    call(app.http.post(cfg.graph(&format!("{waba}/subscribed_apps"))).bearer_auth(token))
+    let secret = cfg.get("WHATSAPP_APP_SECRET");
+    if !secret.is_empty() {
+        let subscription = [
+            ("object", "whatsapp_business_account"),
+            ("callback_url", &format!("{url}/webhook")),
+            ("verify_token", &cfg.verify_token()),
+            ("fields", "messages"),
+        ];
+        let request = app.http.post(cfg.graph(&format!("{app_id}/subscriptions")));
+        call(request.bearer_auth(format!("{app_id}|{secret}")).form(&subscription))
+            .await
+            .map_err(|e| e.context(&format!("Meta could not connect to {url}/webhook")))?;
+    }
+    call(app.http.post(cfg.graph(&format!("{waba}/subscribed_apps"))).bearer_auth(cfg.get("WHATSAPP_TOKEN")))
         .await
         .map_err(|e| e.context("Meta would not send this account's messages here"))?;
-    Ok(format!("Connected. Message {phone_name} on WhatsApp and the bot will answer."))
+    if secret.is_empty() {
+        let token = cfg.verify_token();
+        return Ok((false, format!("In Meta, set the callback URL to {url}/webhook and the verify token to {token}")));
+    }
+    Ok((true, format!("Connected. Message {phone_name} on WhatsApp and the bot will answer.")))
 }
 
 /// Finds (business account, phone number id, readable name). Asks for a choice only when there are several.
@@ -158,10 +219,8 @@ async fn find_phone(
     wabas.sort();
     wabas.dedup();
     if wabas.is_empty() {
-        return Err(ApiError::new(
-            400,
-            "Meta does not say which WhatsApp account this token is for. Add the WhatsApp Business Account ID under Advanced.",
-        ));
+        let text = "Meta does not say which WhatsApp account this token is for. Add the WhatsApp Business Account ID under Advanced.";
+        return Err(ApiError { status: 400, message: text.into(), details: json!({ "needs": "account" }) });
     }
 
     let wanted = cfg.get("WHATSAPP_PHONE_NUMBER_ID");
@@ -186,10 +245,9 @@ async fn find_phone(
         0 => Err(ApiError::new(400, format!("Phone number ID {wanted} is not in this WhatsApp account."))),
         _ => {
             let list: Vec<_> = phones.iter().map(|(_, id, name)| format!("{name} (ID {id})")).collect();
-            Err(ApiError::new(
-                400,
-                format!("You have several numbers. Put the ID of one under Advanced: {}", list.join(", ")),
-            ))
+            let message = format!("You have several numbers. Put the ID of one under Advanced: {}", list.join(", "));
+            let phones: Vec<_> = phones.iter().map(|(_, id, name)| json!({ "id": id, "name": name })).collect();
+            Err(ApiError { status: 400, message, details: json!({ "needs": "phone", "phones": phones }) })
         }
     }
 }
