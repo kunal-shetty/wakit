@@ -280,7 +280,7 @@ async fn setup_explains_problems() {
     let try_it =
         |values: Value, url: &'static str| bot.post("/api/setup", admin, json!({ "values": values, "publicUrl": url }));
     let error = |r: (u16, Value)| r.1["error"].as_str().unwrap_or_default().to_string();
-    assert!(error(try_it(json!({}), "").await).contains("both needed"));
+    assert!(error(try_it(json!({}), "").await).contains("access token is needed"));
     assert!(error(try_it(json!({}), "http://x").await).contains("https://"));
     assert!(error(try_it(json!({ "FORWARD_URL": "ftp://x" }), "").await).contains("Your app's address"));
     let bad = json!({ "WHATSAPP_TOKEN": "bad", "WHATSAPP_APP_SECRET": "shh" });
@@ -290,4 +290,30 @@ async fn setup_explains_problems() {
     let (_, ok) = try_it(json!({ "WHATSAPP_PHONE_NUMBER_ID": "P2" }), "").await;
     assert!(ok["message"].as_str().unwrap().contains("needs a public https address"));
     assert!(bot.matching("subscriptions").is_empty());
+}
+
+#[tokio::test]
+async fn connects_by_hand_without_the_app_secret() {
+    let calls = Calls::default();
+    let fake_url = listen(Router::new().fallback(fake).with_state(calls.clone())).await;
+    let app = App::new(Settings::from_pairs(&[("GRAPH_BASE_URL", &fake_url), ("WHATSAPP_TOKEN", "tok")]));
+    let url = listen(wakit::public_router(app.clone())).await;
+    app.connect(Some("https://me.example")).await.unwrap();
+    assert_eq!(app.account().unwrap().phone_name, "+1 555");
+    let paths: Vec<_> = calls.lock().unwrap().iter().map(|c| c.path.clone()).collect();
+    assert!(paths.contains(&"POST /v23.0/WABA/subscribed_apps".to_string()));
+    assert!(!paths.iter().any(|p| p.contains("subscriptions")));
+    assert!(!app.connected());
+
+    // Meta checks the address the person pasted
+    let token = app.settings().verify_token();
+    let check = format!("{url}/webhook?hub.mode=subscribe&hub.challenge=7&hub.verify_token={token}");
+    assert_eq!(reqwest::get(check).await.unwrap().text().await.unwrap(), "7");
+    assert!(app.connected());
+    // The setup page is not on the internet
+    for path in ["/", "/api/setup"] {
+        assert_eq!(reqwest::get(format!("{url}{path}")).await.unwrap().status(), 404);
+    }
+    app.set_address(Some("https://moved.example".into()));
+    assert!(!app.connected());
 }
