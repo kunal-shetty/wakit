@@ -1,67 +1,49 @@
 # 💬 wakit
 
-**Add WhatsApp to any project. Paste your keys, get a simple HTTP API.**
+**Add WhatsApp to anything. Paste your keys, copy one address, done.**
 
 [![CI](https://github.com/kunal-shetty/wakit/actions/workflows/ci.yml/badge.svg)](https://github.com/kunal-shetty/wakit/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-wakit is one small program that sits between WhatsApp and your app, whatever language your app is in.
+wakit is a desktop app that connects your WhatsApp number to an AI, to your own project, or to both.
 
-- **Send** a message with one HTTP call.
-- **Receive** messages as plain JSON at an address in your app. Answer by returning `{"reply": "..."}`.
-- **AI replies**, if you want them, for whatever your app does not answer.
-- **Sets itself up.** It finds your phone number and connects Meta's webhook for you.
+![The wakit app showing a callback URL and a verify token to copy into Meta](docs/link.jpg)
+
+## Get it
+
+| Windows | Mac | Linux |
+|---|---|---|
+| [Download](https://github.com/kunal-shetty/wakit/releases/latest/download/wakit-windows-setup.exe) | [Download](https://github.com/kunal-shetty/wakit/releases/latest/download/wakit-mac.dmg) | [AppImage](https://github.com/kunal-shetty/wakit/releases/latest/download/wakit-linux.AppImage) or [deb](https://github.com/kunal-shetty/wakit/releases/latest/download/wakit-linux.deb) |
+
+wakit is not code-signed yet, so your computer will warn you the first time. [How to open it](GUIDE.md#1-install-wakit).
+
+## Set it up
+
+The app takes you through four steps, with a button for every page you need:
+
+1. **Your address.** Paste a free ngrok token. wakit runs ngrok itself, so there is nothing else to install.
+2. **Your number.** Paste the access token from Meta. wakit finds the number.
+3. **Link Meta.** Copy the callback URL and verify token into Meta. The address stays the same, so you do this once.
+4. **Say hi.** Message your number and watch it answer.
+
+The [guide](GUIDE.md) explains each step, and what to do when something does not work.
+
+## What you can do with it
+
+- **Let an AI answer.** Add a free Groq key and describe your business.
+- **Receive messages in your own app**, as plain JSON. Answer by returning `{"reply": "..."}`.
+- **Send messages from your own app** with one HTTP call.
 
 It uses Meta's official WhatsApp Cloud API, not an automated WhatsApp Web login.
 
-## Start
-
-### In the cloud
-
-[![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/kunal-shetty/wakit)
-
-Render asks for your keys, builds wakit and starts it. It then connects itself to WhatsApp; the log says `Connected`.
-Your API key is `INTERNAL_API_KEY` on the service's Environment page.
-
-On Render's free plan the server sleeps when idle, so the first message after a quiet spell is answered late.
-
-### On your computer
-
-1. Download wakit for Windows, macOS or Linux from [Releases](https://github.com/kunal-shetty/wakit/releases) and run it. A setup page opens in your browser.
-2. Meta needs a public address to reach you. Run `ngrok http 3000` and paste the https address it shows under **Advanced**.
-3. Paste your keys and press **Connect**.
-
-Without keys, wakit runs in practice mode: it prints messages instead of sending them. Try it with `wakit simulate "hello"`.
-
-### Anywhere else
-
-With Docker:
-
-```sh
-docker build -t wakit https://github.com/kunal-shetty/wakit.git
-docker run -p 3000:3000 -v wakit:/data --env-file .env wakit
-```
-
-With Rust: `cargo install --git https://github.com/kunal-shetty/wakit`
-
-## The keys
-
-| Key | Where to find it |
-|---|---|
-| Access token | [Your Meta app](https://developers.facebook.com/apps) → WhatsApp → API Setup. This one expires after a day. To stay online, create a system user in Business Settings and give it a token with `whatsapp_business_messaging` and `whatsapp_business_management`. |
-| App secret | Same app → App settings → Basic |
-| Groq key (optional, for AI) | [console.groq.com/keys](https://console.groq.com/keys) |
-
-No number yet? Meta gives every app a free test number. Add your own phone to its recipient list first.
-
-> A Meta app sends its WhatsApp messages to one address. Connecting wakit replaces the address that was there.
-
 ## Use it from your app
+
+The app's **Use in your code** page has your address and API key, ready to copy.
 
 ### Send
 
 ```js
-await fetch('https://YOUR-WAKIT/api/send', {
+await fetch('https://YOUR-ADDRESS/api/send', {
   method: 'POST',
   headers: { 'x-api-key': process.env.WAKIT_API_KEY },
   body: JSON.stringify({ to: '919876543210', message: 'Your order is ready' }),
@@ -69,7 +51,7 @@ await fetch('https://YOUR-WAKIT/api/send', {
 ```
 
 ```python
-requests.post("https://YOUR-WAKIT/api/send",
+requests.post("https://YOUR-ADDRESS/api/send",
               headers={"x-api-key": os.environ["WAKIT_API_KEY"]},
               json={"to": "919876543210", "message": "Your order is ready"})
 ```
@@ -86,7 +68,7 @@ Numbers need the country code. Meta's answer is returned as it is; errors come b
 
 ### Receive
 
-Set `FORWARD_URL`, or fill in "Send incoming messages to" on the setup page. Your app gets:
+On the **Replies** page, fill in **Send messages to** (`FORWARD_URL` on a server). Your app gets:
 
 ```json
 {
@@ -120,25 +102,39 @@ Answer within 30 seconds, or return `{"reply": false}` and call `/api/send` late
 
 To be sure a call came from wakit, check `x-wakit-signature`. It is `sha256=` followed by the HMAC-SHA256 of the raw body, keyed with your API key.
 
-## Settings
+## Run it on a server
 
-Set these on the setup page, as environment variables, or in a `.env` file. The environment wins over `.env`, and `.env` over the page.
+The desktop app answers while your computer is on. To answer all day, run the server version, which has no window.
+
+[![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/kunal-shetty/wakit)
+
+Render asks for your keys and starts it. With the app secret, it links itself to Meta; without it, the log shows what to copy into Meta. On Render's free plan the server sleeps when idle, so the first message after a quiet spell is answered late.
+
+With Docker:
+
+```sh
+docker build -t wakit https://github.com/kunal-shetty/wakit.git
+docker run -p 3000:3000 -v wakit:/data --env-file .env wakit
+```
+
+With Rust: `cargo install --git https://github.com/kunal-shetty/wakit wakit`, then run `wakit-server`.
+
+The server needs an https address. It has a setup page at `/`, or takes these as environment variables or in a `.env` file:
 
 | Setting | Meaning |
 |---|---|
-| `WHATSAPP_TOKEN`, `WHATSAPP_APP_SECRET` | Your Meta keys |
+| `WHATSAPP_TOKEN` | Access token from Meta |
+| `WHATSAPP_APP_SECRET` | App secret: links Meta automatically and turns away fake messages |
 | `FORWARD_URL` | Where your app receives messages |
 | `GROQ_API_KEY`, `GROQ_MODEL` | Turns on AI replies |
 | `BOT_NAME`, `BOT_CONTEXT` | The AI's name, and what it should know |
 | `AI_BASE_URL` | Another AI service with an OpenAI-style API |
 | `INTERNAL_API_KEY` | The `x-api-key` your app sends. Made up for you if empty |
 | `ADMIN_PASSWORD` | Opens the setup page. Made up for you if empty |
-| `PUBLIC_URL` | This server's https address. Render and Railway fill it in themselves |
+| `PUBLIC_URL` | The server's https address. Render and Railway fill it in themselves |
 | `WHATSAPP_PHONE_NUMBER_ID`, `WHATSAPP_BUSINESS_ACCOUNT_ID` | Only if you have several numbers |
 | `HOST`, `PORT`, `DATA_DIR` | Default to `127.0.0.1`, `3000` and the current folder |
-| `DRY_RUN=true` | Practice mode |
-
-What you enter on the setup page is saved in `wakit-data.json`, unencrypted. Keep that file private.
+| `DRY_RUN=true` | Prints messages instead of sending them |
 
 ## Using Claude Code?
 
@@ -153,11 +149,13 @@ Copy [`skills/wakit`](skills/wakit) to `~/.claude/skills/`, then ask Claude to "
 | [pywa](https://github.com/david-lev/pywa), [whatsapp-api-js](https://github.com/Secreto31126/whatsapp-api-js) | You want a library inside your Python or TypeScript code |
 | [whatsapp-cloud-inbox](https://github.com/gokapso/whatsapp-cloud-inbox) | You want an inbox for people to answer in |
 
-wakit is for one number, the official API, and very little setup.
+wakit is for one number, the official API, and people who do not want to run a server.
 
 ## Limits
 
-- One phone number per server.
+- One phone number at a time.
+- The desktop app answers only while your computer is on, awake and online.
+- ngrok's free plan has [monthly limits](https://ngrok.com/docs/pricing-limits/free-plan-limits).
 - Chat history for the AI is kept in memory and is lost on restart.
 - Voice notes and pictures reach your app through `raw`; the AI only reads text.
 
