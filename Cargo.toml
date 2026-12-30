@@ -1,10 +1,18 @@
+[workspace]
+members = ["desktop"]
+
 [package]
 name = "wakit"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
 description = "Add WhatsApp to any project: paste your keys, get a simple HTTP API. Official Cloud API, one small program."
 license = "MIT"
 repository = "https://github.com/kunal-shetty/wakit"
+
+# The desktop app is in desktop/. This one is for servers.
+[[bin]]
+name = "wakit-server"
+path = "src/main.rs"
 
 [dependencies]
 axum = "0.8"
