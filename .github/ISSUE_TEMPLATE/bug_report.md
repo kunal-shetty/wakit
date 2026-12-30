@@ -10,4 +10,4 @@ labels: bug
 
 **What does wakit print?** (remove tokens and phone numbers)
 
-**Version and where it runs** (`wakit --version`; Windows, Render, Docker...)
+**Version and where it runs** (bottom of the Settings page; Windows, Render, Docker...)
