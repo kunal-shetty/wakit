@@ -31,7 +31,11 @@ pub struct App {
     pub http: reqwest::Client,
     seen: Mutex<(HashSet<String>, VecDeque<String>)>,
     chats: Mutex<HashMap<String, Chat>>,
-    status: Mutex<(bool, String)>,
+    message: Mutex<String>,
+    problem: Mutex<Option<String>>,
+    account: Mutex<Option<meta::Account>>,
+    address: Mutex<Option<String>>,
+    recent: Mutex<(u64, VecDeque<Value>)>,
 }
 
 impl App {
@@ -42,7 +46,11 @@ impl App {
             http,
             seen: Default::default(),
             chats: Default::default(),
-            status: Mutex::new((false, "Not connected yet.".into())),
+            message: Mutex::new("Not connected yet.".into()),
+            problem: Default::default(),
+            account: Default::default(),
+            address: Default::default(),
+            recent: Default::default(),
         })
     }
 
@@ -81,13 +89,79 @@ impl App {
         self.chats.lock().unwrap().remove(from);
     }
 
-    /// Connect to Meta and remember how it went, for the setup page.
+    /// Remember a message for the list of recent ones. `kind` is in, out or failed.
+    fn note(&self, kind: &str, who: &str, name: Option<&str>, text: &str) {
+        let at = std::time::UNIX_EPOCH.elapsed().unwrap_or_default().as_secs();
+        let (count, list) = &mut *self.recent.lock().unwrap();
+        *count += 1;
+        list.push_back(json!({ "n": *count, "kind": kind, "who": who, "name": name, "text": text, "at": at }));
+        if list.len() > 200 {
+            list.pop_front();
+        }
+    }
+
+    pub fn recent(&self) -> Vec<Value> {
+        self.recent.lock().unwrap().1.iter().cloned().collect()
+    }
+
+    /// Something the person has to fix, such as an expired token.
+    pub fn problem(&self) -> Option<String> {
+        self.problem.lock().unwrap().clone()
+    }
+
+    fn set_problem(&self, problem: Option<String>) {
+        *self.problem.lock().unwrap() = problem;
+    }
+
+    pub fn account(&self) -> Option<meta::Account> {
+        self.account.lock().unwrap().clone()
+    }
+
+    /// The public https address people reach this server at.
+    pub fn address(&self) -> Option<String> {
+        self.address.lock().unwrap().clone()
+    }
+
+    pub fn set_address(&self, address: Option<String>) {
+        *self.address.lock().unwrap() = address;
+    }
+
+    /// Has Meta accepted the address we have now? Remembered across restarts.
+    pub fn connected(&self) -> bool {
+        self.address().is_some_and(|a| a == self.settings().get("CONNECTED_URL"))
+    }
+
+    fn set_connected(&self) {
+        if let Some(address) = self.address().filter(|_| !self.connected()) {
+            self.save(vec![("CONNECTED_URL".into(), address)]);
+        }
+    }
+
+    /// Check the saved keys with Meta, and remember what it says.
+    pub async fn check(&self) -> meta::Result<meta::Account> {
+        let result = meta::check(self).await;
+        self.set_problem(result.as_ref().err().map(|e| e.message.clone()));
+        if let Ok(account) = &result {
+            *self.account.lock().unwrap() = Some(account.clone());
+        }
+        result
+    }
+
+    /// Check the keys and connect Meta to this address, as far as the keys allow.
     pub async fn connect(&self, public_url: Option<&str>) -> meta::Result<String> {
-        let result = meta::connect(self, public_url).await;
-        *self.status.lock().unwrap() = match &result {
-            Ok(text) => (public_url.is_some(), text.clone()),
-            Err(e) => (false, e.message.clone()),
+        self.set_address(public_url.map(String::from));
+        let result = match self.check().await {
+            Ok(account) => meta::connect(self, &account, public_url).await,
+            Err(e) => Err(e),
         };
+        let result = result.map(|(done, message)| {
+            if done {
+                self.set_connected();
+            }
+            message
+        });
+        self.set_problem(result.as_ref().err().map(|e| e.message.clone()));
+        *self.message.lock().unwrap() = result.as_ref().map_or_else(|e| e.message.clone(), String::clone);
         result
     }
 }
@@ -99,15 +173,23 @@ impl IntoResponse for ApiError {
     }
 }
 
+/// Everything, including the setup page. For servers.
 pub fn router(app: Arc<App>) -> Router {
-    Router::new()
+    let setup = Router::new()
         .route("/", get(page))
+        .route("/api/setup", get(read_setup).post(save_setup))
+        .with_state(app.clone());
+    public_router(app).merge(setup)
+}
+
+/// Only what Meta and your app need. The desktop app puts this on the internet.
+pub fn public_router(app: Arc<App>) -> Router {
+    Router::new()
         .route("/health", get(health))
         .route("/webhook", get(verify_webhook).post(webhook))
         .route("/api/send", post(send))
         .route("/api/send-template", post(send_template))
         .route("/api/send-raw", post(send_raw))
-        .route("/api/setup", get(read_setup).post(save_setup))
         .with_state(app)
 }
 
@@ -150,6 +232,7 @@ async fn verify_webhook(State(app): State<Arc<App>>, Query(q): Query<HashMap<Str
     let get = |k: &str| q.get(k).map_or("", String::as_str);
     if get("hub.mode") == "subscribe" && same(get("hub.verify_token"), &app.settings().verify_token()) {
         println!("Webhook verified by Meta");
+        app.set_connected();
         return get("hub.challenge").to_string().into_response();
     }
     eprintln!("Webhook verification failed (the verify token does not match)");
@@ -199,6 +282,9 @@ async fn webhook(State(app): State<Arc<App>>, headers: HeaderMap, body: Bytes) -
                 format!(" ({}: {})", text(&error["title"]), text(&error["error_data"]["details"]))
             };
             println!("status {} for {}{why}", text(&s["status"]), text(&s["recipient_id"]));
+            if s["status"] == "failed" {
+                app.note("failed", &text(&s["recipient_id"]), None, &format!("Not delivered{why}"));
+            }
             let event = json!({
                 "type": "status",
                 "id": s["id"],
@@ -279,10 +365,10 @@ async fn read_setup(State(app): State<Arc<App>>, headers: HeaderMap) -> meta::Re
             (key.to_string(), json!({ "set": !value.is_empty(), "locked": cfg.locked(key), "value": shown }))
         })
         .collect();
-    let (connected, message) = app.status.lock().unwrap().clone();
+    let message = app.message.lock().unwrap().clone();
     Ok(Json(json!({
         "fields": fields,
-        "connected": connected,
+        "connected": app.connected() && app.problem().is_none(),
         "message": message,
         "apiKey": cfg.get("INTERNAL_API_KEY"),
         "verifyToken": cfg.verify_token(),
