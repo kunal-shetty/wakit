@@ -3,3 +3,4 @@ target
 .cargo
 .env
 wakit-data.json
+docs
