@@ -2,28 +2,48 @@ name: Release
 on:
   push:
     tags: ["v*"]
+  # Builds the installers without publishing them
+  workflow_dispatch:
 permissions:
   contents: write
 jobs:
   build:
     strategy:
+      fail-fast: false
       matrix:
         include:
-          - { os: windows-latest, name: wakit-windows-x64.exe, bin: wakit.exe }
-          - { os: ubuntu-22.04, name: wakit-linux-x64, bin: wakit }
-          - { os: macos-latest, name: wakit-macos-arm64, bin: wakit }
+          - { os: windows-latest, args: "--bundles nsis" }
+          - { os: ubuntu-22.04, args: "--bundles appimage,deb" }
+          - { os: macos-latest, args: "--bundles dmg --target universal-apple-darwin" }
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
-      - run: cargo test --locked
-      - run: cargo build --release --locked
-      - run: mv target/release/${{ matrix.bin }} ${{ matrix.name }}
+      - name: Install what the desktop app needs
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev
+      - if: runner.os == 'macOS'
+        run: rustup target add x86_64-apple-darwin aarch64-apple-darwin
+      - run: npx --yes @tauri-apps/cli@2 build ${{ matrix.args }} -- --locked
+        working-directory: desktop
+      - name: Give the files names that stay the same
         shell: bash
+        run: |
+          mkdir out
+          for f in $(find target -path '*release/bundle/*' -type f \( -name '*-setup.exe' -o -name '*.dmg' -o -name '*.AppImage' -o -name '*.deb' \)); do
+            case "$f" in
+              *.exe) cp "$f" out/wakit-windows-setup.exe ;;
+              *.dmg) cp "$f" out/wakit-mac.dmg ;;
+              *) cp "$f" "out/wakit-linux.${f##*.}" ;;
+            esac
+          done
+          ls -l out
       - uses: actions/upload-artifact@v4
         with:
-          name: ${{ matrix.name }}
-          path: ${{ matrix.name }}
+          name: installers-${{ runner.os }}
+          path: out/*
+          if-no-files-found: error
   publish:
+    if: github.ref_type == 'tag'
     needs: build
     runs-on: ubuntu-latest
     steps:
