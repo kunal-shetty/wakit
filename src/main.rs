@@ -8,10 +8,10 @@ async fn main() {
     match args.first().map(String::as_str) {
         None => serve().await,
         Some("simulate") => simulate(&args[1..].join(" ")).await,
-        Some("--version") => println!("wakit {}", env!("CARGO_PKG_VERSION")),
+        Some("--version") => println!("wakit-server {}", env!("CARGO_PKG_VERSION")),
         Some(_) => println!(
-            "wakit                      start the bot and its setup page\n\
-             wakit simulate \"hello\"     send a pretend WhatsApp message to the running bot"
+            "wakit-server                      start the bot and its setup page\n\
+             wakit-server simulate \"hello\"     send a pretend WhatsApp message to the running bot"
         ),
     }
 }
@@ -36,9 +36,6 @@ async fn serve() {
         // After the #, so browsers never send it over the network
         let link = format!("{local}/#{}", cfg.get("ADMIN_PASSWORD"));
         println!("Setup page: {link}");
-        if cfg.dry_run() && cfg.host() == "127.0.0.1" && cfg.get("NO_BROWSER").is_empty() {
-            open_browser(&link);
-        }
     }
     if cfg.dry_run() {
         println!("Practice mode: messages are printed here, not sent, until you add your WhatsApp keys");
@@ -75,17 +72,6 @@ async fn stop_signal() {
     }
     #[cfg(not(unix))]
     let _ = tokio::signal::ctrl_c().await;
-}
-
-fn open_browser(url: &str) {
-    let (program, args): (&str, &[&str]) = if cfg!(windows) {
-        ("rundll32", &["url.dll,FileProtocolHandler"])
-    } else if cfg!(target_os = "macos") {
-        ("open", &[])
-    } else {
-        ("xdg-open", &[])
-    };
-    let _ = std::process::Command::new(program).args(args).arg(url).spawn();
 }
 
 /// Sends a fake incoming message to the local server, signed the way Meta signs it.
