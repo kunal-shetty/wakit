@@ -50,6 +50,8 @@ pub async fn handle_incoming(app: Arc<App>, msg: Value, name: Option<String>) {
     let kind = msg["type"].as_str().unwrap_or("?");
     println!("<- {} ({from}) [{kind}]: {}", name.as_deref().unwrap_or(from), text.unwrap_or("(no text)"));
 
+    app.note("in", from, name.as_deref(), text.unwrap_or(&format!("[{kind}]")));
+
     let (reader, message_id) = (app.clone(), id.to_string());
     tokio::spawn(async move { meta::mark_read(&reader, &message_id).await });
 
